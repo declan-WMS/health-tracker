@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Daily Diary</title>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: #0f0f14; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+    #root { min-height: 100%; }
+    input[type=checkbox] { accent-color: #a78bfa; width: 18px; height: 18px; cursor: pointer; flex-shrink: 0; }
+    textarea, input { font-family: inherit; }
+    textarea:focus, input:focus { outline: none; border-color: #a78bfa !important; }
+    button { font-family: inherit; }
+    button:active { opacity: 0.75; }
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
+    * { -webkit-tap-highlight-color: transparent; }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useCallback } = React;
+
+const DEFAULT_SUPPLEMENTS = [
+  { timeFA:"صبح", timeEN:"Morning", items:["Priorin","B Complex"] },
+  { timeFA:"ظهر", timeEN:"Noon", items:["Vitamin C","Zinc"] },
+  { timeFA:"عصر", timeEN:"Afternoon", items:["Priorin"] },
+  { timeFA:"شب قبل غذا", timeEN:"Night (before food)", items:["Feroglobin"] },
+];
+const DEFAULT_SKINCARE_EN = ["Morning skincare","Evening skincare"];
+const DEFAULT_SKINCARE_FA = ["روتین پوست صبح","روتین پوست شب"];
+const MOODS = ["😞","😕","😐","🙂","😊"];
+const MOOD_LABELS_EN = ["Bad","Low","Okay","Good","Great"];
+const MOOD_LABELS_FA = ["بد","ضعیف","معمولی","خوب","عالی"];
+const DAYS_EN = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const DAYS_FA = ["دو","سه","چه","پن","جم","شن","یک"];
+
+const STR = {
+  en:{
+    prev:"← Prev", next:"Next →", diary:"Daily Diary",
+    tabs:["💊 Meds","✨ Skin","💭 Mood","💰 Spend","📊 Summary"],
+    tabIds:["meds","skin","mood","spend","summary"],
+    medsTitle:"Medications & supplements", addSlot:"+ Add time slot",
+    addMed:"+ Add medication", slotPh:"Time label (e.g. Lunch)",
+    addItemPh:"Medication name...", skinTitle:"Skincare routine",
+    skinPh:"Add skincare step...", addBtn:"Add",
+    moodTitle:"How are you feeling today?", reflLabel:"Daily reflection",
+    reflPh:"How was your day?", spendTitle:"Daily spending",
+    descPh:"Description...", amtPh:"Amount", totalLabel:"Total today",
+    summaryTitle:"Weekly summary", weekOf:"Week of",
+    medAdh:"Medication adherence", moodTrend:"Mood this week", spendSum:"Spending",
+    daysTracked:"Days tracked", doses:"Doses taken",
+    noData:"No data yet — start tracking to see your summary.",
+    weekTotal:"Week total", avgDaily:"Daily avg", bestDay:"Best day",
+    removeSlot:"Remove this time slot", removeItem:"Remove",
+    dir:"ltr", days:DAYS_EN, moodLabels:MOOD_LABELS_EN,
+  },
+  fa:{
+    prev:"→ قبلی", next:"بعدی ←", diary:"دفترچه روزانه",
+    tabs:["💊 داروها","✨ پوست","💭 حال","💰 هزینه","📊 خلاصه"],
+    tabIds:["meds","skin","mood","spend","summary"],
+    medsTitle:"داروها و مکمل‌ها", addSlot:"+ اضافه کردن زمان",
+    addMed:"+ اضافه کردن دارو", slotPh:"برچسب زمان",
+    addItemPh:"نام دارو...", skinTitle:"روتین پوست",
+    skinPh:"اضافه کردن مرحله...", addBtn:"اضافه",
+    moodTitle:"امروز چه حالی داری؟", reflLabel:"یادداشت روزانه",
+    reflPh:"روزت چطور بود؟", spendTitle:"هزینه‌های امروز",
+    descPh:"توضیح...", amtPh:"مبلغ", totalLabel:"جمع امروز",
+    summaryTitle:"خلاصه هفتگی", weekOf:"هفته",
+    medAdh:"مصرف داروها", moodTrend:"حال این هفته", spendSum:"هزینه‌ها",
+    daysTracked:"روز ثبت شده", doses:"دوز مصرف شده",
+    noData:"هنوز داده‌ای وجود ندارد.",
+    weekTotal:"جمع هفته", avgDaily:"میانگین روزانه", bestDay:"بهترین روز",
+    removeSlot:"حذف این زمان", removeItem:"حذف",
+    dir:"rtl", days:DAYS_FA, moodLabels:MOOD_LABELS_FA,
+  }
+};
+
+const C = {
+  bg:"#0f0f14", surface:"#1a1a24", surface2:"#22222f",
+  border:"rgba(255,255,255,0.08)", borderMed:"rgba(255,255,255,0.15)",
+  accent:"#a78bfa", accentBg:"rgba(167,139,250,0.12)", accentText:"#c4b5fd",
+  text:"#e8e6f0", textMuted:"#8b8a9e", textFaint:"#555466",
+  danger:"#f87171", green:"#6ee7b7", amber:"#fbbf24",
+};
+
+const toKey = d => d.toISOString().split("T")[0];
+const fmtDate = (d, lang) => {
+  if (lang === "fa") {
+    try { return new Intl.DateTimeFormat("fa-IR",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(d); }
+    catch { return d.toLocaleDateString(); }
+  }
+  return d.toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+};
+const fmtShort = d => d.toLocaleDateString("en-GB",{day:"numeric",month:"short"});
+const getMondayOf = d => {
+  const x = new Date(d); const day = x.getDay();
+  x.setDate(x.getDate() + (day === 0 ? -6 : 1 - day));
+  x.setHours(0,0,0,0); return x;
+};
+const addDays = (d,n) => { const x = new Date(d); x.setDate(x.getDate()+n); return x; };
+
+function loadDay(k) { try { return JSON.parse(localStorage.getItem("hd_"+k))||null; } catch { return null; } }
+function saveDay(k,v) { try { localStorage.setItem("hd_"+k, JSON.stringify(v)); } catch {} }
+function loadGlobal() { try { return JSON.parse(localStorage.getItem("hd_global"))||null; } catch { return null; } }
+function saveGlobal(v) { try { localStorage.setItem("hd_global", JSON.stringify(v)); } catch {} }
+
+function initDay(key, slots, skinItems) {
+  const saved = loadDay(key); if (saved) return saved;
+  return {
+    supplements: slots.map(s => ({...s, checked: s.items.map(()=>false)})),
+    skincare: skinItems.map(l => ({label:l, checked:false})),
+    mood: null, reflection: "", expenses: []
+  };
+}
+
+// ── Shared UI primitives ──────────────────────────────────────────────────────
+const inp = {
+  height:44, padding:"0 12px", fontSize:15,
+  border:`0.5px solid ${C.borderMed}`, borderRadius:10,
+  background:C.surface2, color:C.text,
+};
+const card = {
+  background:C.surface, border:`0.5px solid ${C.border}`,
+  borderRadius:14, padding:"0.75rem 1rem", marginBottom:"0.75rem"
+};
+const rowBase = {display:"flex", alignItems:"center", gap:10, padding:"10px 0"};
+const ghostBtn = {
+  background:"none", border:`0.5px dashed ${C.borderMed}`,
+  borderRadius:10, padding:"10px 14px", fontSize:13,
+  color:C.textMuted, cursor:"pointer", width:"100%", textAlign:"center"
+};
+
+function Row({last, children}) {
+  return (
+    <div style={{...rowBase, borderBottom: last ? "none" : `0.5px solid ${C.border}`}}>
+      {children}
+    </div>
+  );
+}
+
+function DeleteButton({onClick, label}) {
+  return (
+    <button
+      onClick={onClick}
+      title={label}
+      style={{
+        background:"none", border:`0.5px solid ${C.danger}33`,
+        borderRadius:6, color:C.danger, cursor:"pointer",
+        fontSize:11, padding:"3px 8px", flexShrink:0,
+        lineHeight:1.4, whiteSpace:"nowrap"
+      }}
+    >{label}</button>
+  );
+}
+
+function Pill({label, active, onClick}) {
+  return (
+    <button onClick={onClick} style={{
+      padding:"6px 16px", fontSize:13,
+      border:`0.5px solid ${active ? C.accent : C.border}`,
+      borderRadius:20, background: active ? C.accentBg : "transparent",
+      color: active ? C.accentText : C.textMuted, cursor:"pointer"
+    }}>{label}</button>
+  );
+}
+
+function AccentBtn({onClick, children, style={}}) {
+  return (
+    <button onClick={onClick} style={{
+      ...inp, cursor:"pointer", padding:"0 16px",
+      background:C.accentBg, border:`0.5px solid ${C.accent}`,
+      color:C.accentText, whiteSpace:"nowrap", flexShrink:0, ...style
+    }}>{children}</button>
+  );
+}
+
+function CancelBtn({onClick}) {
+  return (
+    <button onClick={onClick} style={{
+      ...inp, cursor:"pointer", padding:"0 12px",
+      color:C.textMuted, flexShrink:0, background:"none"
+    }}>✕</button>
+  );
+}
+
+// ── Meds Tab ─────────────────────────────────────────────────────────────────
+function MedsTab({day, update, slots, setSlots, skincareBase, persistG, s}) {
+  const [addingSlot, setAddingSlot] = useState(false);
+  const [newSlotLabel, setNewSlotLabel] = useState("");
+  const [addingItemTo, setAddingItemTo] = useState(null);
+  const [newItemText, setNewItemText] = useState("");
+
+  const addSlot = () => {
+    if (!newSlotLabel.trim()) return;
+    const label = newSlotLabel.trim();
+    const ns = [...slots, {timeFA:label, timeEN:label, items:[]}];
+    setSlots(ns); persistG(ns, skincareBase);
+    update(n => n.supplements.push({timeFA:label, timeEN:label, items:[], checked:[]}));
+    setNewSlotLabel(""); setAddingSlot(false);
+  };
+  const addItem = si => {
+    if (!newItemText.trim()) return;
+    const txt = newItemText.trim();
+    const ns = slots.map((sl,i) => i===si ? {...sl, items:[...sl.items, txt]} : sl);
+    setSlots(ns); persistG(ns, skincareBase);
+    update(n => { n.supplements[si].items.push(txt); n.supplements[si].checked.push(false); });
+    setNewItemText(""); setAddingItemTo(null);
+  };
+  const removeItem = (si,ii) => {
+    const ns = slots.map((sl,i) => i===si ? {...sl, items:sl.items.filter((_,j)=>j!==ii)} : sl);
+    setSlots(ns); persistG(ns, skincareBase);
+    update(n => { n.supplements[si].items.splice(ii,1); n.supplements[si].checked.splice(ii,1); });
+  };
+  const removeSlot = si => {
+    if (!window.confirm(s.removeSlot + "?")) return;
+    const ns = slots.filter((_,i) => i!==si);
+    setSlots(ns); persistG(ns, skincareBase);
+    update(n => n.supplements.splice(si,1));
+  };
+
+  return (
+    <>
+      <div style={{fontSize:15, fontWeight:500, color:C.text, marginBottom:"0.75rem"}}>{s.medsTitle}</div>
+      {day.supplements.map((slot,si) => (
+        <div key={si} style={card}>
+          <div style={{display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:10}}>
+            <span style={{fontSize:12, color:C.accentText, background:C.accentBg, padding:"3px 12px", borderRadius:20}}>
+              {s.dir==="ltr" ? slot.timeEN : slot.timeFA}
+            </span>
+            <DeleteButton onClick={()=>removeSlot(si)} label={s.removeSlot} />
+          </div>
+          {slot.items.map((item,ii) => (
+            <Row key={ii} last={ii===slot.items.length-1 && addingItemTo!==si}>
+              <input type="checkbox" checked={day.supplements[si].checked[ii]||false}
+                onChange={()=>update(n=>{n.supplements[si].checked[ii]=!n.supplements[si].checked[ii];})} />
+              <span style={{
+                fontSize:15, flex:1,
+                color: day.supplements[si].checked[ii] ? C.textFaint : C.text,
+                textDecoration: day.supplements[si].checked[ii] ? "line-through" : "none"
+              }}>{item}</span>
+              {day.supplements[si].checked[ii] && <span style={{fontSize:13,color:C.green}}>✓</span>}
+              <DeleteButton onClick={()=>removeItem(si,ii)} label={s.removeItem} />
+            </Row>
+          ))}
+          {addingItemTo===si ? (
+            <div style={{display:"flex", gap:8, paddingTop:10}}>
+              <input autoFocus style={{...inp, flex:1}} placeholder={s.addItemPh} value={newItemText}
+                onChange={e=>setNewItemText(e.target.value)}
+                onKeyDown={e=>{if(e.key==="Enter")addItem(si);if(e.key==="Escape"){setAddingItemTo(null);setNewItemText("");}}} />
+              <AccentBtn onClick={()=>addItem(si)}>{s.addBtn}</AccentBtn>
+              <CancelBtn onClick={()=>{setAddingItemTo(null);setNewItemText("");}} />
+            </div>
+          ) : (
+            <div style={{paddingTop:10}}>
+              <button style={ghostBtn} onClick={()=>{setAddingItemTo(si);setNewItemText("");}}>{s.addMed}</button>
+            </div>
+          )}
+        </div>
+      ))}
+      {addingSlot ? (
+        <div style={{...card, display:"flex", gap:8}}>
+          <input autoFocus style={{...inp, flex:1}} placeholder={s.slotPh} value={newSlotLabel}
+            onChange={e=>setNewSlotLabel(e.target.value)}
+            onKeyDown={e=>{if(e.key==="Enter")addSlot();if(e.key==="Escape"){setAddingSlot(false);setNewSlotLabel("");}}} />
+          <AccentBtn onClick={addSlot}>{s.addBtn}</AccentBtn>
+          <CancelBtn onClick={()=>{setAddingSlot(false);setNewSlotLabel("");}} />
+        </div>
+      ) : (
+        <button style={{...ghostBtn, borderRadius:14, padding:14}} onClick={()=>setAddingSlot(true)}>{s.addSlot}</button>
+      )}
+    </>
+  );
+}
+
+// ── Skin Tab ──────────────────────────────────────────────────────────────────
+function SkinTab({day, update, skincareBase, setSkincareBase, slots, persistG, s}) {
+  const [newSkincare, setNewSkincare] = useState("");
+  const add = () => {
+    if (!newSkincare.trim()) return;
+    const label = newSkincare.trim();
+    const nsk = [...(skincareBase||[]), label];
+    setSkincareBase(nsk); persistG(slots, nsk);
+    update(n => n.skincare.push({label, checked:false}));
+    setNewSkincare("");
+  };
+  const remove = i => {
+    const nsk = (skincareBase||[]).filter((_,j)=>j!==i);
+    setSkincareBase(nsk); persistG(slots, nsk);
+    update(n => n.skincare.splice(i,1));
+  };
+  return (
+    <>
+      <div style={{fontSize:15, fontWeight:500, color:C.text, marginBottom:"0.75rem"}}>{s.skinTitle}</div>
+      <div style={card}>
+        {day.skincare.map((item,i) => (
+          <Row key={i} last={i===day.skincare.length-1}>
+            <input type="checkbox" checked={item.checked} onChange={()=>update(n=>{n.skincare[i].checked=!n.skincare[i].checked;})} />
+            <span style={{fontSize:15, flex:1, color:item.checked?C.textFaint:C.text, textDecoration:item.checked?"line-through":"none"}}>{item.label}</span>
+            {item.checked && <span style={{fontSize:13,color:C.green}}>✓</span>}
+            <DeleteButton onClick={()=>remove(i)} label={s.removeItem} />
+          </Row>
+        ))}
+        <div style={{paddingTop:10, display:"flex", gap:8}}>
+          <input style={{...inp, flex:1}} placeholder={s.skinPh} value={newSkincare}
+            onChange={e=>setNewSkincare(e.target.value)} onKeyDown={e=>e.key==="Enter"&&add()} />
+          <AccentBtn onClick={add}>{s.addBtn}</AccentBtn>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ── Mood Tab ──────────────────────────────────────────────────────────────────
+function MoodTab({day, update, s}) {
+  return (
+    <>
+      <div style={{fontSize:15, fontWeight:500, color:C.text, marginBottom:"0.75rem"}}>{s.moodTitle}</div>
+      <div style={{display:"flex", gap:8, marginBottom:"1.25rem"}}>
+        {MOODS.map((m,i) => (
+          <button key={i} onClick={()=>update(n=>{n.mood=n.mood===i?null:i;})} style={{
+            flex:1, display:"flex", flexDirection:"column", alignItems:"center", gap:5,
+            padding:"12px 4px",
+            border:`0.5px solid ${day.mood===i ? C.accent : C.border}`,
+            borderRadius:12, background:day.mood===i ? C.accentBg : C.surface, cursor:"pointer"
+          }}>
+            <span style={{fontSize:26}}>{m}</span>
+            <span style={{fontSize:10, color:day.mood===i?C.accentText:C.textMuted}}>{s.moodLabels[i]}</span>
+          </button>
+        ))}
+      </div>
+      <div style={{fontSize:12, color:C.textMuted, marginBottom:8}}>{s.reflLabel}</div>
+      <textarea
+        style={{...inp, width:"100%", minHeight:140, padding:14, resize:"vertical", lineHeight:1.7, borderRadius:12, height:"auto"}}
+        placeholder={s.reflPh} value={day.reflection}
+        onChange={e=>update(n=>{n.reflection=e.target.value;})} />
+    </>
+  );
+}
+
+// ── Spend Tab ─────────────────────────────────────────────────────────────────
+function SpendTab({day, update, s}) {
+  const [desc, setDesc] = useState("");
+  const [amt, setAmt] = useState("");
+  const add = () => {
+    if (!desc.trim() && !amt) return;
+    update(n=>n.expenses.push({desc:desc.trim()||"—", amt}));
+    setDesc(""); setAmt("");
+  };
+  const total = day.expenses.reduce((s,e)=>s+(parseFloat(e.amt)||0),0);
+  return (
+    <>
+      <div style={{fontSize:15, fontWeight:500, color:C.text, marginBottom:"0.75rem"}}>{s.spendTitle}</div>
+      <div style={{display:"flex", gap:8, marginBottom:"0.75rem"}}>
+        <input style={{...inp, flex:1}} placeholder={s.descPh} value={desc}
+          onChange={e=>setDesc(e.target.value)} onKeyDown={e=>e.key==="Enter"&&add()} />
+        <input type="number" inputMode="decimal" style={{...inp, width:90}} placeholder={s.amtPh} value={amt}
+          onChange={e=>setAmt(e.target.value)} onKeyDown={e=>e.key==="Enter"&&add()} />
+        <AccentBtn onClick={add}>{s.addBtn}</AccentBtn>
+      </div>
+      {day.expenses.length>0 && (
+        <div style={card}>
+          {day.expenses.map((exp,i) => (
+            <Row key={i} last={i===day.expenses.length-1}>
+              <span style={{fontSize:15, color:C.text, flex:1}}>{exp.desc}</span>
+              <span style={{fontSize:15, fontWeight:500, color:C.accentText}}>{parseFloat(exp.amt||0).toLocaleString()}</span>
+              <DeleteButton onClick={()=>update(n=>n.expenses.splice(i,1))} label={s.removeItem} />
+            </Row>
+          ))}
+        </div>
+      )}
+      <div style={{background:C.accentBg, border:`0.5px solid ${C.accent}`, borderRadius:14, padding:"1rem 1.25rem", display:"flex", justifyContent:"space-between", alignItems:"center"}}>
+        <span style={{fontSize:13, color:C.accentText}}>{s.totalLabel}</span>
+        <span style={{fontSize:28, fontWeight:500, color:C.text}}>{total.toLocaleString()}</span>
+      </div>
+    </>
+  );
+}
+
+// ── Summary Tab ───────────────────────────────────────────────────────────────
+function SummaryTab({date, s}) {
+  const mon = getMondayOf(date);
+  const week = Array.from({length:7},(_,i) => {
+    const d = addDays(mon,i); return {date:d, data:loadDay(toKey(d))};
+  });
+  const hasAny = week.some(w=>w.data);
+
+  const totalDoses = week.reduce((s,w)=>s+(w.data?w.data.supplements.reduce((a,sl)=>a+sl.items.length,0):0),0);
+  const takenDoses = week.reduce((s,w)=>s+(w.data?w.data.supplements.reduce((a,sl)=>a+sl.checked.filter(Boolean).length,0):0),0);
+  const adherePct = totalDoses>0 ? Math.round((takenDoses/totalDoses)*100) : null;
+  const moodByDay = week.map(w=>w.data?.mood??null);
+  const spendByDay = week.map(w=>w.data ? w.data.expenses.reduce((s,e)=>s+(parseFloat(e.amt)||0),0) : null);
+  const weekSpend = spendByDay.reduce((s,v)=>s+(v||0),0);
+  const tracked = spendByDay.filter(v=>v!==null).length;
+  const avgSpend = tracked>0 ? weekSpend/tracked : 0;
+  const maxSpend = Math.max(...spendByDay.map(v=>v||0), 1);
+  const bestSpendIdx = spendByDay.reduce((bi,v,i)=>(v!==null&&v>0&&(bi===-1||v<spendByDay[bi])?i:bi),-1);
+
+  const StatCard = ({label,value,sub}) => (
+    <div style={{flex:1, background:C.surface2, borderRadius:12, padding:"12px 10px", textAlign:"center", minWidth:0}}>
+      <div style={{fontSize:11, color:C.textMuted, marginBottom:4}}>{label}</div>
+      <div style={{fontSize:20, fontWeight:500, color:C.text}}>{value}</div>
+      {sub && <div style={{fontSize:11, color:C.textFaint, marginTop:2}}>{sub}</div>}
+    </div>
+  );
+
+  return (
+    <>
+      <div style={{fontSize:15, fontWeight:500, color:C.text, marginBottom:4}}>{s.summaryTitle}</div>
+      <div style={{fontSize:12, color:C.textMuted, marginBottom:"1rem"}}>{s.weekOf} {fmtShort(mon)} – {fmtShort(addDays(mon,6))}</div>
+
+      {!hasAny && (
+        <div style={{...card, color:C.textMuted, fontSize:13, textAlign:"center", padding:"2.5rem 1rem"}}>{s.noData}</div>
+      )}
+
+      {hasAny && <>
+        {/* Med adherence */}
+        <div style={card}>
+          <div style={{fontSize:13, fontWeight:500, color:C.text, marginBottom:"0.75rem"}}>💊 {s.medAdh}</div>
+          <div style={{display:"flex", gap:10, marginBottom:"0.75rem"}}>
+            <StatCard label={s.doses} value={`${takenDoses}/${totalDoses}`} sub={adherePct!==null?`${adherePct}%`:null} />
+            <StatCard label={s.daysTracked} value={week.filter(w=>w.data).length} sub="/ 7" />
+          </div>
+          <div style={{display:"flex", gap:4}}>
+            {week.map((w,i) => {
+              const done = w.data ? w.data.supplements.reduce((a,sl)=>a+sl.checked.filter(Boolean).length,0) : null;
+              const tot = w.data ? w.data.supplements.reduce((a,sl)=>a+sl.items.length,0) : 0;
+              const pct = tot>0 ? done/tot : null;
+              const col = pct===null?C.surface2:pct===1?C.green:pct>0.5?C.amber:C.danger;
+              return (
+                <div key={i} style={{flex:1, textAlign:"center"}}>
+                  <div style={{height:6, borderRadius:3, background:col, marginBottom:5}}/>
+                  <div style={{fontSize:10, color:C.textFaint}}>{s.days[i]}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Mood */}
+        <div style={card}>
+          <div style={{fontSize:13, fontWeight:500, color:C.text, marginBottom:"0.75rem"}}>💭 {s.moodTrend}</div>
+          <div style={{display:"flex", gap:4}}>
+            {week.map((w,i) => {
+              const m = moodByDay[i];
+              return (
+                <div key={i} style={{flex:1, textAlign:"center"}}>
+                  <div style={{fontSize:m!==null?24:18, marginBottom:5, opacity:m!==null?1:0.2}}>{m!==null?MOODS[m]:"·"}</div>
+                  <div style={{fontSize:10, color:C.textFaint}}>{s.days[i]}</div>
+                </div>
+              );
+            })}
+          </div>
+          {moodByDay.filter(m=>m!==null).length>0 && (() => {
+            const vals = moodByDay.filter(m=>m!==null);
+            const avg = Math.round(vals.reduce((a,b)=>a+b,0)/vals.length);
+            return <div style={{marginTop:"0.75rem", fontSize:12, color:C.textMuted}}>Avg: {MOODS[avg]} {s.moodLabels[avg]}</div>;
+          })()}
+        </div>
+
+        {/* Spend */}
+        <div style={card}>
+          <div style={{fontSize:13, fontWeight:500, color:C.text, marginBottom:"0.75rem"}}>💰 {s.spendSum}</div>
+          <div style={{display:"flex", gap:10, marginBottom:"0.75rem"}}>
+            <StatCard label={s.weekTotal} value={weekSpend.toLocaleString()} />
+            <StatCard label={s.avgDaily} value={Math.round(avgSpend).toLocaleString()} />
+            <StatCard label={s.bestDay} value={bestSpendIdx>=0?s.days[bestSpendIdx]:"—"} />
+          </div>
+          <div style={{display:"flex", gap:4, alignItems:"flex-end", height:52}}>
+            {week.map((w,i) => {
+              const v = spendByDay[i];
+              const h = v!==null&&v>0 ? Math.max(4,Math.round((v/maxSpend)*48)) : 4;
+              return (
+                <div key={i} style={{flex:1, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"flex-end", gap:4}}>
+                  <div style={{width:"100%", height:h, borderRadius:3, background:v!==null&&v>0?C.accent:C.surface2, opacity:v!==null&&v>0?0.7:0.3}}/>
+                  <div style={{fontSize:10, color:C.textFaint}}>{s.days[i]}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </>}
+    </>
+  );
+}
+
+// ── App ───────────────────────────────────────────────────────────────────────
+function App() {
+  const [date, setDate] = useState(new Date());
+  const [lang, setLang] = useState("en");
+  const [slots, setSlots] = useState(DEFAULT_SUPPLEMENTS);
+  const [skincareBase, setSkincareBase] = useState(null);
+  const [day, setDay] = useState(null);
+  const [tab, setTab] = useState("meds");
+
+  const s = STR[lang];
+  const key = toKey(date);
+
+  useEffect(() => {
+    const g = loadGlobal();
+    if (g) { setSlots(g.slots); setSkincareBase(g.skincare); }
+    else { setSkincareBase(lang==="fa" ? DEFAULT_SKINCARE_FA : DEFAULT_SKINCARE_EN); }
+  }, []);
+
+  useEffect(() => { if (skincareBase !== null) setDay(initDay(key, slots, skincareBase)); }, [key, skincareBase]);
+  useEffect(() => { if (day) saveDay(key, day); }, [day]);
+
+  const update = fn => setDay(prev => { const n = JSON.parse(JSON.stringify(prev)); fn(n); return n; });
+  const persistG = (ns, nsk) => saveGlobal({slots:ns, skincare:nsk});
+  const goDay = delta => { const d = new Date(date); d.setDate(d.getDate()+delta); setDate(d); };
+
+  if (!day) return <div style={{background:C.bg, minHeight:"100vh"}}/>;
+
+  const suppDone = day.supplements.reduce((s,sl)=>s+sl.checked.filter(Boolean).length,0);
+  const suppTotal = day.supplements.reduce((s,sl)=>s+sl.items.length,0);
+  const skinDone = day.skincare.filter(i=>i.checked).length;
+  const totalSpend = day.expenses.reduce((s,e)=>s+(parseFloat(e.amt)||0),0);
+
+  return (
+    <div style={{background:C.bg, minHeight:"100vh", direction:s.dir, color:C.text}}>
+      <div style={{maxWidth:480, margin:"0 auto", paddingBottom:"env(safe-area-inset-bottom, 2rem)"}}>
+
+        {/* Header */}
+        <div style={{padding:"env(safe-area-inset-top, 1rem) 1rem 0", paddingTop:"max(env(safe-area-inset-top), 1rem)"}}>
+          <div style={{display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:"0.75rem"}}>
+            <div style={{display:"flex", gap:6}}>
+              <Pill label="EN" active={lang==="en"} onClick={()=>setLang("en")} />
+              <Pill label="FA" active={lang==="fa"} onClick={()=>setLang("fa")} />
+            </div>
+            <div style={{fontSize:13, color:C.textMuted}}>✦ {s.diary}</div>
+          </div>
+
+          {/* Date nav */}
+          <div style={{...card, marginBottom:"0.75rem"}}>
+            <div style={{display:"flex", alignItems:"center", gap:8}}>
+              <button onClick={()=>goDay(-1)} style={{...inp, cursor:"pointer", flexShrink:0, fontSize:13}}>{s.prev}</button>
+              <span style={{fontSize:13, fontWeight:500, color:C.text, textAlign:"center", flex:1, lineHeight:1.4}}>{fmtDate(date,lang)}</span>
+              <button onClick={()=>goDay(1)} style={{...inp, cursor:"pointer", flexShrink:0, fontSize:13}}>{s.next}</button>
+            </div>
+          </div>
+
+          {/* Progress cards */}
+          <div style={{display:"flex", gap:8, marginBottom:"1rem"}}>
+            {[
+              {icon:"💊", val:`${suppDone}/${suppTotal}`, id:"meds"},
+              {icon:"✨", val:`${skinDone}/${day.skincare.length}`, id:"skin"},
+              {icon:day.mood!==null?MOODS[day.mood]:"💭", val:day.mood!==null?s.moodLabels[day.mood]:"—", id:"mood"},
+              {icon:"💰", val:totalSpend.toLocaleString(), id:"spend"},
+            ].map(item => (
+              <div key={item.id} onClick={()=>setTab(item.id)} style={{
+                flex:1, background:C.surface, border:`0.5px solid ${C.border}`,
+                borderRadius:12, padding:"10px 6px", textAlign:"center", cursor:"pointer"
+              }}>
+                <div style={{fontSize:20, lineHeight:1.2}}>{item.icon}</div>
+                <div style={{fontSize:11, color:C.textMuted, marginTop:4}}>{item.val}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Tab bar */}
+        <div style={{display:"flex", gap:4, padding:"0 1rem", marginBottom:"1rem", overflowX:"auto"}}>
+          {s.tabs.map((t,i) => {
+            const id=s.tabIds[i]; const active=tab===id;
+            return (
+              <button key={id} onClick={()=>setTab(id)} style={{
+                flex:1, padding:"10px 4px", fontSize:11, fontWeight:active?500:400,
+                background:active?C.accentBg:C.surface,
+                border:`0.5px solid ${active?C.accent:C.border}`,
+                borderRadius:10, cursor:"pointer",
+                color:active?C.accentText:C.textMuted, whiteSpace:"nowrap"
+              }}>{t}</button>
+            );
+          })}
+        </div>
+
+        {/* Tab content */}
+        <div style={{padding:"0 1rem"}}>
+          {tab==="meds" && <MedsTab day={day} update={update} slots={slots} setSlots={setSlots} skincareBase={skincareBase} persistG={persistG} s={s} />}
+          {tab==="skin" && <SkinTab day={day} update={update} skincareBase={skincareBase} setSkincareBase={setSkincareBase} slots={slots} persistG={persistG} s={s} />}
+          {tab==="mood" && <MoodTab day={day} update={update} s={s} />}
+          {tab==="spend" && <SpendTab day={day} update={update} s={s} />}
+          {tab==="summary" && <SummaryTab date={date} s={s} />}
+        </div>
+
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
